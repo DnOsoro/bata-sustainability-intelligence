@@ -1,6 +1,6 @@
 # Bata Sustainability Intelligence
 
-An end-to-end sustainability data engineering and analytics platform built around a simulated Bata sustainability assessment dataset.
+An end-to-end sustainability data engineering and analytics platform built using data from the Bata Sustainability Data Analyst practical assessment.
 
 ## Project objectives
 
@@ -20,7 +20,7 @@ An end-to-end sustainability data engineering and analytics platform built aroun
 - Reporting date: 30 November 2026.
 - Supplier audit coverage: 1 December 2025 to 30 November 2026.
 - Environmental comparison: January-November 2025 and 2026.
-- Dataset: Supplied fictional training assessment workbook.
+- Dataset: Workbook supplied for the Bata Sustainability Data Analyst practical assessment.
 
 ## Current pipeline
 
@@ -74,4 +74,4 @@ The USD 5,265,000 difference remains unexplained and is treated as a source-work
 
 ## Data and reporting disclaimer
 
-This is a portfolio simulation using fictional assessment data. The emission factors are illustrative training values, not official Bata emissions reporting factors. Results must not be represented as official corporate sustainability disclosures.
+This is a portfolio project built using the Bata Sustainability Data Analyst practical assessment workbook. The emission factors are supplied assessment values and have not been verified as official Bata emissions reporting factors. The analysis should be understood in the context of the supplied assessment dataset and must not be presented as independently verified corporate sustainability disclosures.
