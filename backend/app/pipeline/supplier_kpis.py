@@ -118,4 +118,5 @@ def calculate_supplier_kpis(suppliers, audits):
         ),
         "Latest_Audits": latest_audits,
         "High_Risk_Suppliers": high_risk_suppliers,
+        "All_Suppliers": master,
     }

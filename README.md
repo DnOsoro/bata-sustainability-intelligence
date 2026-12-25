@@ -56,6 +56,17 @@ An end-to-end sustainability data engineering and analytics platform built using
 - `docs/` - project documentation
 - `frontend/` - dashboard application
 
+## Documentation
+
+The project documentation covers the system architecture, source and processed datasets, KPI calculation methodology, and data quality controls.
+
+| Document | Description |
+|---|---|
+| [Architecture](docs/architecture.md) | System architecture, pipeline design and planned application components |
+| [Data Dictionary](docs/data_dictionary.md) | Source workbook fields and processed dataset definitions |
+| [KPI Definitions](docs/kpi_definitions.md) | KPI formulas, reporting periods and current pipeline results |
+| [Data Quality and Limitations](docs/data_quality_and_limitations.md) | Validation results, identified exceptions, limitations and recommended improvements |
+
 ## Validation
 
 Run the test suite:

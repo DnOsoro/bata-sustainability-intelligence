@@ -135,6 +135,7 @@ def run_pipeline():
 
     latest_audits = supplier_results["Latest_Audits"]
     high_risk_suppliers = supplier_results["High_Risk_Suppliers"]
+    all_suppliers = supplier_results["All_Suppliers"]
 
     # ---------------------------------------------------------
     # 9. ENVIRONMENTAL AND SAFETY PROCESSING
@@ -221,6 +222,11 @@ def run_pipeline():
     save_parquet(
         high_risk_suppliers,
         "high_risk_suppliers.parquet",
+    )
+
+    save_parquet(
+        all_suppliers,
+        "suppliers_clean.parquet",
     )
 
     save_parquet(
