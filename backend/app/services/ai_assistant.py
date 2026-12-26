@@ -35,8 +35,8 @@ def get_nvidia_client() -> OpenAI:
     return OpenAI(
         api_key=api_key,
         base_url=NVIDIA_BASE_URL,
-        timeout=60.0,
-        max_retries=1,
+        timeout=180.0,
+        max_retries=0,
     )
 
 
@@ -101,6 +101,47 @@ def load_assessment_context() -> dict:
         )
 
     cap_summary = {}
+
+    # Supply explicitly defined CAP performance metrics to the AI.
+    # These values come from the verified assessment KPI summary.
+    cap_kpis = summary.get("CAP_KPIs", {})
+
+    total_caps = int(cap_kpis.get("Total_CAPs", 0))
+    closed_caps = int(cap_kpis.get("Closed_CAPs", 0))
+    open_caps = int(cap_kpis.get("Open_CAPs", 0))
+    closed_on_time = int(cap_kpis.get("Closed_On_Time", 0))
+    overdue_open = int(cap_kpis.get("Overdue_Open_CAPs", 0))
+
+    cap_summary["performance"] = {
+        "total_caps": total_caps,
+        "closed_caps": closed_caps,
+        "open_caps": open_caps,
+        "overdue_open_caps": overdue_open,
+        "open_not_overdue_caps": int(
+            cap_kpis.get("Open_Not_Overdue_CAPs", 0)
+        ),
+        "closed_on_time": closed_on_time,
+        "closed_late": int(cap_kpis.get("Closed_Late", 0)),
+        "overall_closure_rate_pct": round(
+            closed_caps / total_caps * 100, 2
+        ) if total_caps else 0,
+        "on_time_closure_rate_pct": (
+            round(closed_on_time / closed_caps * 100, 2)
+            if closed_caps else 0
+        ),
+        "metric_definitions": {
+            "overall_closure_rate_pct": (
+                "Closed CAPs divided by all CAPs, multiplied by 100."
+            ),
+            "on_time_closure_rate_pct": (
+                "CAPs closed on or before their due dates divided by "
+                "all closed CAPs, multiplied by 100."
+            ),
+            "overdue_open_caps": (
+                "Open CAPs whose due dates had passed by 30 November 2026."
+            ),
+        },
+    }
 
     if not caps.empty:
         if "Root_Cause" in caps.columns:
@@ -214,6 +255,24 @@ GROUNDING RULES:
     clearly instead of guessing.
 12. Give practical, prioritised recommendations when asked.
 13. Keep answers clear, professional, and suitable for management.
+14. For CAP reporting, distinguish overall closure rate from on-time
+    closure rate. Never use these terms interchangeably.
+15. Overall closure rate uses all CAPs as its denominator.
+16. On-time closure rate uses closed CAPs as its denominator.
+17. Always use the explicitly supplied CAP performance metrics and
+    their definitions when answering CAP questions. Do not substitute
+    one CAP rate for another.
+18. The assessment reporting date is 30 November 2026. Do not describe
+    CAPs as overdue based on a different reporting date.
+19. When a user requests a chart, graph, plot, or visualisation, provide
+    a concise natural-language explanation of the relevant data.
+20. Never generate or display Python, JavaScript, Chart.js, Recharts,
+    HTML, or other programming code to create a requested chart.
+21. Never output chart configuration objects, raw chart JSON, or
+    instructions for manually rendering a chart.
+22. The application generates and displays requested charts separately.
+    Do not attempt to reproduce the chart in text or code. Focus on
+    explaining the figures, percentages, units, and relevant insights.
 
 Respond in the language requested by the user.
 """
@@ -264,7 +323,7 @@ def generate_assistant_response(
             model=NVIDIA_MODEL,
             messages=messages,
             temperature=0.2,
-            max_tokens=1800,
+            max_tokens=8192,
         )
 
         answer = response.choices[0].message.content

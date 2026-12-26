@@ -11,10 +11,11 @@ import {
   fetchApi,
   postApi,
   postFileApi,
-  postAudioApi,
+  postPcmStreamApi,
 } from "@/lib/api";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { prepareSpeechText } from "@/lib/speech";
 import {
   ArrowUp,
   ChevronDown,
@@ -31,12 +32,188 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+
+type ChartPoint = {
+  label: string;
+  value: number;
+};
+
+type ChartSpec = {
+  type: "bar" | "horizontal_bar" | "line" | "area" | "doughnut";
+  title: string;
+  x_label: string;
+  y_label: string;
+  data: ChartPoint[];
+};
 
 type Message = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  charts?: ChartSpec[];
 };
+
+const CHART_COLORS = [
+  "#C8102E",
+  "#E6A0AA",
+  "#333333",
+  "#D9A441",
+  "#8296A8",
+  "#A8B5A2",
+];
+
+function AssistantChart({ chart }: { chart: ChartSpec }) {
+  const data = chart.data ?? [];
+
+  if (!data.length) {
+    return (
+      <section className="gpt-chart-card">
+        <h3>{chart.title}</h3>
+        <p className="gpt-chart-empty">No chart data is available.</p>
+      </section>
+    );
+  }
+
+  const horizontal = chart.type === "horizontal_bar";
+
+  return (
+    <section className="gpt-chart-card">
+      <h3 className="gpt-chart-title">{chart.title}</h3>
+      <div className="gpt-chart-container">
+        <ResponsiveContainer width="100%" height="100%">
+          {chart.type === "doughnut" ? (
+            <PieChart>
+              <Pie
+                data={data}
+                dataKey="value"
+                nameKey="label"
+                cx="50%"
+                cy="48%"
+                innerRadius={58}
+                outerRadius={95}
+                paddingAngle={3}
+                label={({ name, percent }) =>
+                  `${name ?? ""} ${((percent ?? 0) * 100).toFixed(1)}%`
+                }
+              >
+                {data.map((entry, index) => (
+                  <Cell
+                    key={`${entry.label}-${index}`}
+                    fill={CHART_COLORS[index % CHART_COLORS.length]}
+                  />
+                ))}
+              </Pie>
+              <Tooltip />
+              <Legend />
+            </PieChart>
+          ) : chart.type === "line" ? (
+            <LineChart data={data} margin={{ top: 12, right: 18, left: 8, bottom: 48 }}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis
+                dataKey="label"
+                angle={-35}
+                textAnchor="end"
+                interval={0}
+                height={65}
+              />
+              <YAxis />
+              <Tooltip />
+              <Legend />
+              <Line
+                type="monotone"
+                dataKey="value"
+                name={chart.y_label}
+                stroke="#C8102E"
+                strokeWidth={3}
+                activeDot={{ r: 6 }}
+              />
+            </LineChart>
+          ) : chart.type === "area" ? (
+            <AreaChart data={data} margin={{ top: 12, right: 18, left: 8, bottom: 48 }}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis
+                dataKey="label"
+                angle={-35}
+                textAnchor="end"
+                interval={0}
+                height={65}
+              />
+              <YAxis />
+              <Tooltip />
+              <Legend />
+              <Area
+                type="monotone"
+                dataKey="value"
+                name={chart.y_label}
+                stroke="#C8102E"
+                fill="#E6A0AA"
+                fillOpacity={0.55}
+              />
+            </AreaChart>
+          ) : (
+            <BarChart
+              data={data}
+              layout={horizontal ? "vertical" : "horizontal"}
+              margin={{ top: 12, right: 18, left: 12, bottom: horizontal ? 12 : 48 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" />
+              {horizontal ? (
+                <>
+                  <XAxis type="number" />
+                  <YAxis
+                    type="category"
+                    dataKey="label"
+                    width={110}
+                    tick={{ fontSize: 11 }}
+                  />
+                </>
+              ) : (
+                <>
+                  <XAxis
+                    dataKey="label"
+                    angle={-35}
+                    textAnchor="end"
+                    interval={0}
+                    height={65}
+                  />
+                  <YAxis />
+                </>
+              )}
+              <Tooltip />
+              <Legend />
+              <Bar
+                dataKey="value"
+                name={chart.y_label}
+                fill="#C8102E"
+                radius={[5, 5, 0, 0]}
+              />
+            </BarChart>
+          )}
+        </ResponsiveContainer>
+      </div>
+      <p className="gpt-chart-axis">
+        {chart.x_label} · {chart.y_label}
+      </p>
+    </section>
+  );
+}
 
 type Voice = {
   id: string;
@@ -80,9 +257,14 @@ export default function AIAssistant() {
     message: string;
   } | null>(null);
 
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioUrlRef = useRef<string | null>(null);
   const speechRequestIdRef = useRef(0);
+  const speechAbortControllerRef = useRef<AbortController | null>(null);
+  const pcmReaderRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const pcmSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
+  const activeSpeechMessageRef = useRef<string | null>(null);
+  const nextPcmStartTimeRef = useRef(0);
+  const speechStreamFinishedRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,7 +278,10 @@ export default function AIAssistant() {
         if (!cancelled) {
           setVoices(result.voices);
           setSelectedVoice((current) =>
-            current || result.voices[0]?.id || ""
+            current ||
+            result.voices.find((voice) => voice.id === "male3")?.id ||
+            result.voices[0]?.id ||
+            ""
           );
           setVoiceError("");
         }
@@ -273,6 +458,7 @@ export default function AIAssistant() {
         response: string;
         model: string;
         language: string;
+        charts?: ChartSpec[];
       }>("/api/v1/assistant/chat", {
         message: requestContent,
         history: previousMessages,
@@ -283,6 +469,7 @@ export default function AIAssistant() {
         id: crypto.randomUUID(),
         role: "assistant",
         content: result.response,
+        charts: result.charts ?? [],
       };
 
       setConversations((current) =>
@@ -322,50 +509,64 @@ export default function AIAssistant() {
     }
   }
 
+  function cancelSpeechPlayback() {
+    speechRequestIdRef.current += 1;
+
+    speechAbortControllerRef.current?.abort();
+    speechAbortControllerRef.current = null;
+
+    if (pcmReaderRef.current) {
+      void pcmReaderRef.current.cancel().catch(() => {});
+      pcmReaderRef.current = null;
+    }
+
+    pcmSourcesRef.current.forEach((source) => {
+      source.onended = null;
+      try {
+        source.stop();
+      } catch {
+        // The source may already have stopped.
+      }
+      source.disconnect();
+    });
+    pcmSourcesRef.current.clear();
+
+    const context = audioContextRef.current;
+    audioContextRef.current = null;
+
+    if (context && context.state !== "closed") {
+      void context.close().catch(() => {});
+    }
+
+    activeSpeechMessageRef.current = null;
+    nextPcmStartTimeRef.current = 0;
+    speechStreamFinishedRef.current = false;
+  }
+
   async function handleSpeak(message: Message) {
-    if (speakingMessageId === message.id) {
-      speechRequestIdRef.current += 1;
-
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.currentTime = 0;
-        audioRef.current.onended = null;
-        audioRef.current.onerror = null;
-        audioRef.current = null;
-      }
-
-      if (audioUrlRef.current) {
-        URL.revokeObjectURL(audioUrlRef.current);
-        audioUrlRef.current = null;
-      }
-
+    if (activeSpeechMessageRef.current === message.id) {
+      cancelSpeechPlayback();
       setSpeakingMessageId(null);
       setLoadingSpeechId(null);
       return;
     }
 
+    cancelSpeechPlayback();
+
     const requestId = ++speechRequestIdRef.current;
+    const controller = new AbortController();
 
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-      audioRef.current.onended = null;
-      audioRef.current.onerror = null;
-      audioRef.current = null;
-    }
-
-    if (audioUrlRef.current) {
-      URL.revokeObjectURL(audioUrlRef.current);
-      audioUrlRef.current = null;
-    }
+    speechAbortControllerRef.current = controller;
+    activeSpeechMessageRef.current = message.id;
 
     setSpeakingMessageId(null);
     setLoadingSpeechId(null);
     setSpeechError(null);
 
-    const text = message.content.trim();
+    const text = prepareSpeechText(message.content);
 
     if (!selectedVoice) {
+      activeSpeechMessageRef.current = null;
       setSpeechError({
         messageId: message.id,
         message: "Please select a voice before playing audio.",
@@ -374,6 +575,7 @@ export default function AIAssistant() {
     }
 
     if (!text) {
+      activeSpeechMessageRef.current = null;
       setSpeechError({
         messageId: message.id,
         message: "There is no text available to read aloud.",
@@ -382,6 +584,7 @@ export default function AIAssistant() {
     }
 
     if (text.length > 2000) {
+      activeSpeechMessageRef.current = null;
       setSpeechError({
         messageId: message.id,
         message: "This response exceeds the 2,000-character speech limit.",
@@ -392,98 +595,200 @@ export default function AIAssistant() {
     setLoadingSpeechId(message.id);
 
     try {
-      const audioBlob = await postAudioApi(
-        "/api/v1/voices/speech",
+      const context = new AudioContext();
+      audioContextRef.current = context;
+
+      await context.resume();
+
+      if (requestId !== speechRequestIdRef.current) {
+        return;
+      }
+
+      const response = await postPcmStreamApi(
+        "/api/v1/voices/speech/stream",
         {
           text,
           voice_id: selectedVoice,
         },
+        controller.signal,
       );
 
       if (requestId !== speechRequestIdRef.current) {
         return;
       }
 
-      const audioUrl = URL.createObjectURL(audioBlob);
-      const audio = new Audio(audioUrl);
+      const sampleRate = Number(
+        response.headers.get("X-Sample-Rate") || "48000",
+      );
 
-      audioUrlRef.current = audioUrl;
-      audioRef.current = audio;
+      if (
+        !Number.isFinite(sampleRate) ||
+        sampleRate < 8000 ||
+        sampleRate > 192000
+      ) {
+        throw new Error("The speech service returned an invalid sample rate.");
+      }
 
-      audio.onended = () => {
-        if (audioRef.current === audio) {
-          audioRef.current = null;
-          setSpeakingMessageId(null);
+      const reader = response.body!.getReader();
+      pcmReaderRef.current = reader;
 
-          if (audioUrlRef.current === audioUrl) {
-            URL.revokeObjectURL(audioUrl);
-            audioUrlRef.current = null;
-          }
+      let pendingByte: number | null = null;
+      let receivedAudio = false;
+
+      while (true) {
+        const { value, done } = await reader.read();
+
+        if (requestId !== speechRequestIdRef.current) {
+          return;
         }
-      };
 
-      audio.onerror = () => {
-        if (audioRef.current === audio) {
-          audioRef.current = null;
-          setSpeakingMessageId(null);
-          setSpeechError({
-            messageId: message.id,
-            message: "Audio playback failed. Please try again.",
-          });
-
-          if (audioUrlRef.current === audioUrl) {
-            URL.revokeObjectURL(audioUrl);
-            audioUrlRef.current = null;
-          }
+        if (done) {
+          break;
         }
-      };
 
-      setLoadingSpeechId(null);
-      setSpeakingMessageId(message.id);
+        if (!value || value.length === 0) {
+          continue;
+        }
 
-      await audio.play();
+        let bytes: Uint8Array;
+
+        if (pendingByte !== null) {
+          bytes = new Uint8Array(value.length + 1);
+          bytes[0] = pendingByte;
+          bytes.set(value, 1);
+          pendingByte = null;
+        } else {
+          bytes = value;
+        }
+
+        if (bytes.length % 2 !== 0) {
+          pendingByte = bytes[bytes.length - 1];
+          bytes = bytes.subarray(0, bytes.length - 1);
+        }
+
+        const sampleCount = Math.floor(bytes.length / 2);
+
+        if (sampleCount === 0) {
+          continue;
+        }
+
+        const audioBuffer = context.createBuffer(
+          1,
+          sampleCount,
+          sampleRate,
+        );
+
+        const channel = audioBuffer.getChannelData(0);
+        const view = new DataView(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength,
+        );
+
+        for (let index = 0; index < sampleCount; index += 1) {
+          channel[index] = view.getInt16(index * 2, true) / 32768;
+        }
+
+        const sourceNode = context.createBufferSource();
+        sourceNode.buffer = audioBuffer;
+        sourceNode.connect(context.destination);
+
+        const startAt = Math.max(
+          context.currentTime + (receivedAudio ? 0 : 0.08),
+          nextPcmStartTimeRef.current,
+        );
+
+        sourceNode.onended = () => {
+          pcmSourcesRef.current.delete(sourceNode);
+          sourceNode.disconnect();
+
+          if (
+            requestId === speechRequestIdRef.current &&
+            speechStreamFinishedRef.current &&
+            pcmSourcesRef.current.size === 0
+          ) {
+            activeSpeechMessageRef.current = null;
+            speechAbortControllerRef.current = null;
+            pcmReaderRef.current = null;
+
+            setSpeakingMessageId(null);
+            setLoadingSpeechId(null);
+
+            audioContextRef.current = null;
+
+            if (context.state !== "closed") {
+              void context.close().catch(() => {});
+            }
+          }
+        };
+
+        pcmSourcesRef.current.add(sourceNode);
+        sourceNode.start(startAt);
+
+        nextPcmStartTimeRef.current =
+          startAt + audioBuffer.duration;
+
+        if (!receivedAudio) {
+          receivedAudio = true;
+          setLoadingSpeechId(null);
+          setSpeakingMessageId(message.id);
+        }
+      }
+
+      if (pendingByte !== null) {
+        throw new Error("The PCM stream ended with incomplete audio data.");
+      }
+
+      if (!receivedAudio) {
+        throw new Error("MsingiAI returned an empty audio stream.");
+      }
+
+      speechStreamFinishedRef.current = true;
+
+      if (requestId === speechRequestIdRef.current) {
+        setLoadingSpeechId(null);
+      }
+
+      if (pcmSourcesRef.current.size === 0) {
+        activeSpeechMessageRef.current = null;
+        speechAbortControllerRef.current = null;
+        pcmReaderRef.current = null;
+        setSpeakingMessageId(null);
+
+        audioContextRef.current = null;
+
+        if (context.state !== "closed") {
+          await context.close();
+        }
+      }
     } catch (error) {
       if (requestId !== speechRequestIdRef.current) {
         return;
       }
 
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.onended = null;
-        audioRef.current.onerror = null;
-        audioRef.current = null;
-      }
+      const wasAborted =
+        error instanceof Error && error.name === "AbortError";
 
-      if (audioUrlRef.current) {
-        URL.revokeObjectURL(audioUrlRef.current);
-        audioUrlRef.current = null;
-      }
+      cancelSpeechPlayback();
 
       setLoadingSpeechId(null);
       setSpeakingMessageId(null);
-      setSpeechError({
-        messageId: message.id,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Unable to generate speech. Please try again.",
-      });
+
+      if (!wasAborted) {
+        setSpeechError({
+          messageId: message.id,
+          message:
+            error instanceof Error
+              ? error.message
+              : "Unable to generate speech. Please try again.",
+        });
+      }
     }
   }
 
   useEffect(() => {
     return () => {
-      speechRequestIdRef.current += 1;
-
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
-
-      if (audioUrlRef.current) {
-        URL.revokeObjectURL(audioUrlRef.current);
-        audioUrlRef.current = null;
-      }
+      cancelSpeechPlayback();
     };
   }, []);
 
@@ -626,7 +931,6 @@ export default function AIAssistant() {
           </div>
 
           <label className="gpt-voice">
-            <Mic size={14} />
             <select
               value={selectedVoice}
               onChange={(event) => setSelectedVoice(event.target.value)}
@@ -646,7 +950,6 @@ export default function AIAssistant() {
                 ))
               )}
             </select>
-            <ChevronDown size={13} />
           </label>
         </header>
 
@@ -674,6 +977,13 @@ export default function AIAssistant() {
                           </ReactMarkdown>
                         </div>
 
+                        {message.charts?.map((chart, index) => (
+                          <AssistantChart
+                            key={`${message.id}-chart-${index}`}
+                            chart={chart}
+                          />
+                        ))}
+
                         <div className="gpt-message-actions">
                           <button
                             type="button"
@@ -684,16 +994,18 @@ export default function AIAssistant() {
                               loadingSpeechId !== message.id
                             }
                             title={
-                              speakingMessageId === message.id
-                                ? "Stop playback"
-                                : loadingSpeechId === message.id
-                                  ? "Generating speech..."
+                              loadingSpeechId === message.id
+                                ? "Stop speech generation"
+                                : speakingMessageId === message.id
+                                  ? "Stop playback"
                                   : "Read aloud using MsingiAI Voices"
                             }
                             aria-label={
-                              speakingMessageId === message.id
-                                ? "Stop reading aloud"
-                                : "Read response aloud"
+                              loadingSpeechId === message.id
+                                ? "Stop speech generation"
+                                : speakingMessageId === message.id
+                                  ? "Stop reading aloud"
+                                  : "Read response aloud"
                             }
                           >
                             {loadingSpeechId === message.id ? (

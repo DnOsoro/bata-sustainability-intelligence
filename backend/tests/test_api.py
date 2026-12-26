@@ -423,3 +423,122 @@ def test_speech_endpoint_handles_missing_api_configuration():
         )
 
     assert response.status_code == 503
+
+# DYNAMIC AI ASSISTANT CHART API TESTS
+
+def test_assistant_normal_question_returns_no_charts():
+    with patch(
+        "app.api.assistant.generate_assistant_response",
+        return_value="There are 48 suppliers in the assessment.",
+    ) as mock_answer, patch(
+        "app.api.assistant.generate_chart_spec",
+        return_value=None,
+    ) as mock_chart:
+        response = client.post(
+            "/api/v1/assistant/chat",
+            json={
+                "message": "How many suppliers are in the assessment?",
+                "history": [],
+                "language": "English",
+            },
+        )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["response"] == (
+        "There are 48 suppliers in the assessment."
+    )
+    assert data["charts"] == []
+    assert data["language"] == "English"
+
+    mock_answer.assert_called_once()
+    mock_chart.assert_called_once()
+
+
+def test_assistant_chart_request_returns_chart_specification():
+    expected_chart = {
+        "type": "doughnut",
+        "title": "CAPs by status",
+        "x_label": "CAP status",
+        "y_label": "CAP count",
+        "data": [
+            {"label": "Closed", "value": 102},
+            {"label": "Open", "value": 63},
+        ],
+    }
+
+    with patch(
+        "app.api.assistant.generate_assistant_response",
+        return_value="Here is the distribution of CAPs by status.",
+    ), patch(
+        "app.api.assistant.generate_chart_spec",
+        return_value=expected_chart,
+    ) as mock_chart:
+        response = client.post(
+            "/api/v1/assistant/chat",
+            json={
+                "message": "Create a doughnut chart showing CAPs by status",
+                "history": [],
+                "language": "English",
+            },
+        )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert len(data["charts"]) == 1
+    assert data["charts"][0] == expected_chart
+    assert data["charts"][0]["data"][0]["value"] == 102
+    assert data["charts"][0]["data"][1]["value"] == 63
+
+    mock_chart.assert_called_once()
+
+
+def test_assistant_chart_follow_up_receives_conversation_history():
+    history = [
+        {
+            "role": "user",
+            "content": "Plot monthly emissions",
+        },
+        {
+            "role": "assistant",
+            "content": "Monthly emissions show a trend.",
+        },
+    ]
+
+    expected_chart = {
+        "type": "line",
+        "title": "Monthly emissions",
+        "x_label": "Month",
+        "y_label": "Emissions (tCO2e)",
+        "data": [
+            {"label": "2026-01", "value": 927.032},
+        ],
+    }
+
+    with patch(
+        "app.api.assistant.generate_assistant_response",
+        return_value="Here is the monthly emissions trend.",
+    ), patch(
+        "app.api.assistant.generate_chart_spec",
+        return_value=expected_chart,
+    ) as mock_chart:
+        response = client.post(
+            "/api/v1/assistant/chat",
+            json={
+                "message": "Now show that as a line chart",
+                "history": history,
+                "language": "English",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["charts"] == [expected_chart]
+
+    mock_chart.assert_called_once_with(
+        message="Now show that as a line chart",
+        history=history,
+    )

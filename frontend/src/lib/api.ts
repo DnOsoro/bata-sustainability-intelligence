@@ -108,3 +108,40 @@ export async function postAudioApi(
 
   return response.blob();
 }
+
+
+export async function postPcmStreamApi(
+  endpoint: string,
+  body: unknown,
+  signal: AbortSignal,
+): Promise<Response> {
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    method: "POST",
+    cache: "no-store",
+    signal,
+    headers: {
+      Accept: "audio/pcm",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    let detail = `Audio streaming failed: ${response.status}`;
+
+    try {
+      const error = await response.json();
+      detail = error.detail || detail;
+    } catch {
+      // Keep the original HTTP error.
+    }
+
+    throw new Error(detail);
+  }
+
+  if (!response.body) {
+    throw new Error("The speech service returned no audio stream.");
+  }
+
+  return response;
+}

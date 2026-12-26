@@ -8,6 +8,7 @@ from app.services.ai_assistant import (
     AssistantProviderError,
     generate_assistant_response,
 )
+from app.services.chart_generator import generate_chart_spec
 
 
 router = APIRouter(
@@ -34,24 +35,33 @@ class ChatResponse(BaseModel):
     response: str
     model: str
     language: str
+    charts: list[dict] = Field(default_factory=list)
 
 
 @router.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     try:
+        history = [
+            item.model_dump()
+            for item in request.history
+        ]
+
         answer = generate_assistant_response(
             message=request.message,
-            history=[
-                item.model_dump()
-                for item in request.history
-            ],
+            history=history,
             language=request.language,
+        )
+
+        charts = generate_chart_spec(
+            message=request.message,
+            history=history,
         )
 
         return ChatResponse(
             response=answer,
             model="nvidia/nemotron-3.5-lightning-30b-a3b",
             language=request.language,
+            charts=[charts] if charts else [],
         )
 
     except AssistantConfigurationError as exc:

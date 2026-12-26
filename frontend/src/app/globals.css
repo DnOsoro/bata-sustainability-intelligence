@@ -2481,3 +2481,75 @@ a {
     max-width: 100%;
   }
 }
+
+/* AI assistant dynamic chart cards */
+
+/* AI assistant dynamic chart cards */
+.gpt-chart-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 18px;
+  padding: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border, #e8ebef);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+}
+
+.gpt-chart-title {
+  margin: 0 0 14px;
+  color: var(--foreground, #252932);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+.gpt-chart-container {
+  width: 100%;
+  height: 320px;
+  min-width: 0;
+}
+
+.gpt-chart-axis {
+  margin: 8px 0 0;
+  color: var(--muted, #77808d);
+  font-size: 11px;
+  text-align: center;
+}
+
+.gpt-chart-empty {
+  margin: 12px 0 4px;
+  color: var(--muted, #77808d);
+  font-size: 13px;
+}
+
+.gpt-chart-card .recharts-cartesian-axis-tick text {
+  fill: var(--muted, #77808d);
+  font-size: 11px;
+}
+
+.gpt-chart-card .recharts-legend-item-text {
+  color: var(--foreground, #252932) !important;
+  font-size: 11px;
+}
+
+.gpt-chart-card .recharts-tooltip-wrapper {
+  outline: none;
+}
+
+@media (max-width: 520px) {
+  .gpt-chart-card {
+    padding: 12px;
+    margin-top: 14px;
+    border-radius: 11px;
+  }
+
+  .gpt-chart-title {
+    font-size: 14px;
+  }
+
+  .gpt-chart-container {
+    height: 280px;
+  }
+}
