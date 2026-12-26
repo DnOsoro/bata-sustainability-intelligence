@@ -34,6 +34,7 @@ import {
   YAxis,
 } from "recharts";
 
+import BataMotionBackground from "@/components/bata-motion-background";
 import AIAssistant from "@/components/ai-assistant";
 import { fetchDashboardData } from "@/lib/dashboard";
 import type { DashboardData } from "@/lib/dashboard";
@@ -105,11 +106,11 @@ export default function Home() {
   const [activePage, setActivePage] = useState<
     "dashboard" | "ai" | "insights"
   >("dashboard");
-  const [year, setYear] = useState(2026);
+  const [year, setYear] = useState<number | "all">(2026);
   const [country, setCountry] = useState("All countries");
-  const [loadedYear, setLoadedYear] = useState<number | null>(null);
+  const [loadedYear, setLoadedYear] = useState<number | "all" | null>(null);
   const [retryCount, setRetryCount] = useState(0);
-  const [error, setError] = useState<{ year: number; message: string } | null>(null);
+  const [error, setError] = useState<{ year: number | "all"; message: string } | null>(null);
   const currentError = error?.year === year ? error.message : "";
   const loading = loadedYear !== year && !currentError;
 
@@ -166,10 +167,6 @@ export default function Home() {
         country === "All countries" || supplier.Country === country,
     ) ?? [];
 
-  const annual = data?.summary.Environmental_and_Safety_KPIs[
-    String(year) as "2025" | "2026"
-  ];
-
   const emissionsChange =
     data?.summary.Environmental_and_Safety_KPIs.Intensity_Change_Pct ?? 0;
 
@@ -196,7 +193,7 @@ export default function Home() {
     );
   }
 
-  if (!data || !annual) return null;
+  if (!data) return null;
 
   const emissionsComparison = [
     {
@@ -209,7 +206,7 @@ export default function Home() {
       emissions:
         data.summary.Environmental_and_Safety_KPIs["2026"].Total_Emissions_tCO2e,
     },
-  ];
+  ].filter((item) => year === "all" || Number(item.year) === year);
 
   const monthlyMap = new Map<string, { month: string; "2025"?: number; "2026"?: number }>();
   data.monthlyEmissions.data.forEach((item) => {
@@ -218,10 +215,25 @@ export default function Home() {
       item.Total_Emissions_tCO2e;
     monthlyMap.set(item.Month_Name, existing);
   });
-  const monthlyData = Array.from(monthlyMap.values());
+  const monthlyData = Array.from(monthlyMap.values()).map((item) => ({
+    ...item,
+    "2025": year === "all" || year === 2025 ? item["2025"] : undefined,
+    "2026": year === "all" || year === 2026 ? item["2026"] : undefined,
+  }));
 
   const rootCauseData = data.capRootCauses.data;
   const riskData = data.supplierRisk.data;
+
+  const environmentalTotals = visibleEmissions.reduce(
+    (totals, site) => ({
+      electricity: totals.electricity + site.Electricity_MWh,
+      diesel: totals.diesel + site.Diesel_Litres,
+      emissionsKg: totals.emissionsKg + site.Total_Emissions_kgCO2e,
+      emissionsTonnes: totals.emissionsTonnes + site.Total_Emissions_tCO2e,
+      pairs: totals.pairs + site.Pairs_Produced,
+    }),
+    { electricity: 0, diesel: 0, emissionsKg: 0, emissionsTonnes: 0, pairs: 0 },
+  );
 
   const safetyTotals = visibleSafety.reduce(
     (totals, site) => ({
@@ -232,6 +244,11 @@ export default function Home() {
     { lti: 0, hours: 0, nearMisses: 0 },
   );
 
+  const filteredIntensity =
+    environmentalTotals.pairs > 0
+      ? environmentalTotals.emissionsKg / environmentalTotals.pairs
+      : 0;
+
   const filteredLTIFR =
     safetyTotals.hours > 0
       ? (safetyTotals.lti * 1_000_000) / safetyTotals.hours
@@ -239,6 +256,7 @@ export default function Home() {
 
   return (
     <div className="app-shell">
+      <BataMotionBackground />
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">B</div>
@@ -322,8 +340,11 @@ export default function Home() {
               <div className="select-wrap">
                 <select
                   value={year}
-                  onChange={(event) => setYear(Number(event.target.value))}
+                  onChange={(event) =>
+                    setYear(event.target.value === "all" ? "all" : Number(event.target.value))
+                  }
                 >
+                  <option value="all">All</option>
                   <option value={2026}>2026</option>
                   <option value={2025}>2025</option>
                 </select>
@@ -339,7 +360,7 @@ export default function Home() {
           <>
           <div className="reporting-note">
             <span className="status-dot" />
-            Reporting period: January–November {year}
+            Reporting period: January–November {year === "all" ? "2025–2026" : year}
             <span className="note-divider">|</span>
             Reporting date: 30 November 2026
             {loading && <span className="refreshing">Updating data...</span>}
@@ -357,14 +378,14 @@ export default function Home() {
             <div className="metrics-grid">
               <MetricCard
                 label="TOTAL EMISSIONS"
-                value={`${number(annual.Total_Emissions_tCO2e)} t`}
-                detail={`${number(annual.Electricity_MWh)} MWh electricity`}
+                value={`${number(environmentalTotals.emissionsTonnes)} t`}
+                detail={`${number(environmentalTotals.electricity)} MWh electricity`}
                 icon={Leaf}
                 tone="green"
               />
               <MetricCard
                 label="EMISSIONS INTENSITY"
-                value={annual.Emissions_Intensity_kgCO2e_per_Pair.toFixed(3)}
+                value={filteredIntensity.toFixed(3)}
                 detail="kgCO₂e per pair produced"
                 icon={Activity}
                 tone="red"
@@ -399,8 +420,8 @@ export default function Home() {
               />
               <MetricCard
                 label="LOST TIME INJURIES"
-                value={number(annual.LTI)}
-                detail={`LTIFR ${year === 2026 ? data.summary.Environmental_and_Safety_KPIs.LTIFR_2026.toFixed(3) : ((annual.LTI * 1_000_000) / annual.Hours_Worked).toFixed(3)}`}
+                value={number(safetyTotals.lti)}
+                detail={`LTIFR ${filteredLTIFR.toFixed(3)}`}
                 icon={AlertTriangle}
                 tone="amber"
               />
@@ -441,20 +462,24 @@ export default function Home() {
                       />
                       <Tooltip />
                       <Legend />
-                      <Line
-                        type="monotone"
-                        dataKey="2025"
-                        stroke="#9CA3AF"
-                        strokeWidth={2}
-                        dot={false}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="2026"
-                        stroke={RED}
-                        strokeWidth={2.8}
-                        dot={{ r: 3 }}
-                      />
+                      {(year === "all" || year === 2025) && (
+                        <Line
+                          type="monotone"
+                          dataKey="2025"
+                          stroke="#9CA3AF"
+                          strokeWidth={2}
+                          dot={false}
+                        />
+                      )}
+                      {(year === "all" || year === 2026) && (
+                        <Line
+                          type="monotone"
+                          dataKey="2026"
+                          stroke={RED}
+                          strokeWidth={2.8}
+                          dot={{ r: 3 }}
+                        />
+                      )}
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
@@ -482,17 +507,19 @@ export default function Home() {
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
-                <div className="comparison-note">
-                  <span className={emissionsChange <= 0 ? "positive" : "negative"}>
-                    {emissionsChange <= 0 ? (
-                      <ArrowDownRight size={15} />
-                    ) : (
-                      <ArrowUpRight size={15} />
-                    )}
-                    {Math.abs(emissionsChange).toFixed(2)}%
-                  </span>
-                  <span>Change in emissions intensity vs 2025</span>
-                </div>
+                {year !== 2025 && country === "All countries" && (
+                  <div className="comparison-note">
+                    <span className={emissionsChange <= 0 ? "positive" : "negative"}>
+                      {emissionsChange <= 0 ? (
+                        <ArrowDownRight size={15} />
+                      ) : (
+                        <ArrowUpRight size={15} />
+                      )}
+                      {Math.abs(emissionsChange).toFixed(2)}%
+                    </span>
+                    <span>Change in emissions intensity vs 2025 · global</span>
+                  </div>
+                )}
               </Panel>
 
               <Panel

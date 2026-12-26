@@ -25,8 +25,8 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: 13px;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
 }
 
 button,
@@ -138,7 +138,7 @@ a {
 }
 
 .brand strong {
-  font-size: 17px;
+  font-size: 24px;
   letter-spacing: 1.5px;
 }
 
@@ -175,7 +175,7 @@ a {
   border: 0;
   border-radius: 6px;
   font-family: inherit;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -260,7 +260,7 @@ a {
 
 .topbar h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.4px;
 }
@@ -450,7 +450,7 @@ a {
 .metric-label {
   margin: 0 0 5px;
   color: #78818d;
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.7px;
 }
@@ -458,7 +458,7 @@ a {
 .metric-value {
   margin: 0;
   color: #252932;
-  font-size: clamp(19px, 2vw, 25px);
+  font-size: 23px;
   font-weight: 750;
   letter-spacing: -0.8px;
   overflow-wrap: anywhere;
@@ -501,7 +501,7 @@ a {
 .panel-heading h2 {
   margin: 0;
   color: #303640;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -679,12 +679,12 @@ a {
 
 .quality-card span {
   color: #7d8793;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .quality-card strong {
   color: #303640;
-  font-size: 21px;
+  font-size: 24px;
 }
 
 .quality-card.warning {
@@ -2551,5 +2551,172 @@ a {
 
   .gpt-chart-container {
     height: 280px;
+  }
+}
+
+/* Bata dashboard visual effects */
+.metric-card,
+.panel,
+.quality-card,
+.insight-card {
+  transform: translateZ(0);
+  box-shadow:
+    0 2px 5px rgba(30, 40, 55, 0.035),
+    0 8px 20px rgba(30, 40, 55, 0.025);
+  animation: bata-card-enter 0.6s ease both;
+  transition:
+    transform 220ms ease,
+    box-shadow 220ms ease,
+    border-color 220ms ease;
+}
+
+.metrics-grid > :nth-child(2),
+.charts-grid > :nth-child(2),
+.quality-grid > :nth-child(2),
+.insights-grid > :nth-child(2) {
+  animation-delay: 70ms;
+}
+
+.metrics-grid > :nth-child(3),
+.charts-grid > :nth-child(3),
+.quality-grid > :nth-child(3),
+.insights-grid > :nth-child(3) {
+  animation-delay: 140ms;
+}
+
+.metrics-grid > :nth-child(4),
+.charts-grid > :nth-child(4),
+.quality-grid > :nth-child(4) {
+  animation-delay: 210ms;
+}
+
+@keyframes bata-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .metric-card:hover,
+  .panel:hover,
+  .quality-card:hover,
+  .insight-card:hover {
+    transform: perspective(800px) translateY(-3px) rotateX(1deg);
+    box-shadow:
+      0 5px 10px rgba(30, 40, 55, 0.07),
+      0 14px 28px rgba(30, 40, 55, 0.07);
+    border-color: rgba(200, 16, 46, 0.2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metric-card,
+  .panel,
+  .quality-card,
+  .insight-card {
+    animation: none;
+    transition: none;
+  }
+
+  .metric-card:hover,
+  .panel:hover,
+  .quality-card:hover,
+  .insight-card:hover {
+    transform: none;
+  }
+}
+
+
+/* Bata chart depth effects */
+.chart-area .recharts-bar-rectangle path {
+  filter:
+    brightness(1.035)
+    drop-shadow(1px 2px 2px rgba(30, 40, 55, 0.16));
+  transition: filter 180ms ease;
+}
+
+.chart-area .recharts-bar-rectangle:hover path {
+  filter:
+    brightness(1.08)
+    drop-shadow(2px 3px 3px rgba(30, 40, 55, 0.22));
+}
+
+.chart-area .recharts-pie-sector path {
+  filter: drop-shadow(1px 2px 2px rgba(30, 40, 55, 0.16));
+  transition: filter 180ms ease;
+}
+
+.chart-area .recharts-pie-sector:hover path {
+  filter: drop-shadow(2px 3px 4px rgba(30, 40, 55, 0.23));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-area .recharts-bar-rectangle path,
+  .chart-area .recharts-pie-sector path {
+    transition: none;
+  }
+}
+
+
+/* Bata animated background */
+.main-content {
+  position: relative;
+  z-index: 2;
+}
+
+.bata-motion-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.bata-motion-layer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.bata-motion-toggle {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 13px;
+  border: 1px solid rgba(200, 16, 46, 0.2);
+  border-radius: 20px;
+  background: white;
+  color: var(--bata-red);
+  box-shadow: 0 3px 12px rgba(30, 40, 55, 0.12);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bata-motion-toggle:hover {
+  background: #fff5f6;
+}
+
+@media (max-width: 700px) {
+  .bata-motion-toggle {
+    right: 12px;
+    bottom: 72px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bata-motion-layer,
+  .bata-motion-toggle {
+    display: none;
   }
 }

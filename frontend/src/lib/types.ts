@@ -84,7 +84,7 @@ export interface SiteEmission {
 }
 
 export interface SiteEmissionsResponse {
-  year: number;
+  year: number | "all";
   unit: string;
   data: SiteEmission[];
 }
@@ -146,7 +146,7 @@ export interface SiteSafety {
 }
 
 export interface SiteSafetyResponse {
-  year: number;
+  year: number | "all";
   data: SiteSafety[];
 }
 

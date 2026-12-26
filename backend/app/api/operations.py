@@ -104,11 +104,17 @@ def get_cap_severity():
 
 @router.get("/safety/monthly")
 def get_monthly_safety(
-    year: int = Query(default=2026, ge=2025, le=2026),
+    year: str = Query(
+        default="2026",
+        pattern="^(2025|2026|all)$",
+    ),
 ):
     df = load_processed_data("site_environmental.parquet")
 
-    df = df[pd.to_datetime(df["Month"]).dt.year == year].copy()
+    df["Month"] = pd.to_datetime(df["Month"])
+
+    if year != "all":
+        df = df[df["Month"].dt.year == int(year)].copy()
 
     if df.empty:
         raise HTTPException(
@@ -137,7 +143,7 @@ def get_monthly_safety(
     )
 
     return {
-        "year": year,
+        "year": int(year) if year != "all" else "all",
         "period": "January-November",
         "data": result.round(3).to_dict(orient="records"),
     }
@@ -145,11 +151,16 @@ def get_monthly_safety(
 
 @router.get("/safety/sites")
 def get_site_safety(
-    year: int = Query(default=2026, ge=2025, le=2026),
+    year: str = Query(
+        default="2026",
+        pattern="^(2025|2026|all)$",
+    ),
 ):
     df = load_processed_data("site_environmental.parquet")
+    df["Month"] = pd.to_datetime(df["Month"])
 
-    df = df[pd.to_datetime(df["Month"]).dt.year == year]
+    if year != "all":
+        df = df[df["Month"].dt.year == int(year)]
 
     if df.empty:
         raise HTTPException(
@@ -172,7 +183,7 @@ def get_site_safety(
     )
 
     return {
-        "year": year,
+        "year": int(year) if year != "all" else "all",
         "data": result.round(3).to_dict(orient="records"),
     }
 

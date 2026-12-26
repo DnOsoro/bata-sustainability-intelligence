@@ -31,8 +31,9 @@ export interface DashboardData {
 }
 
 export async function fetchDashboardData(
-  year: number = 2026,
+  year: number | "all" = 2026,
 ): Promise<DashboardData> {
+  const monthlySafetyYear = year === "all" ? 2026 : year;
   const [
     summary,
     monthlyEmissions,
@@ -56,7 +57,7 @@ export async function fetchDashboardData(
     fetchApi<CAPRootCausesResponse>("/api/v1/analytics/caps/root-causes"),
     fetchApi<CAPSeverityResponse>("/api/v1/analytics/caps/severity"),
     fetchApi<MonthlySafetyResponse>(
-      `/api/v1/analytics/safety/monthly?year=${year}`,
+      `/api/v1/analytics/safety/monthly?year=${monthlySafetyYear}`,
     ),
     fetchApi<SiteSafetyResponse>(
       `/api/v1/analytics/safety/sites?year=${year}`,
