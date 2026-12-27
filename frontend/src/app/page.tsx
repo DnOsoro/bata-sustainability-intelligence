@@ -108,20 +108,36 @@ export default function Home() {
   >("dashboard");
   const [year, setYear] = useState<number | "all">(2026);
   const [country, setCountry] = useState("All countries");
-  const [loadedYear, setLoadedYear] = useState<number | "all" | null>(null);
+  const [loadedFilters, setLoadedFilters] = useState<{
+    year: number | "all";
+    country: string;
+  } | null>(null);
   const [retryCount, setRetryCount] = useState(0);
-  const [error, setError] = useState<{ year: number | "all"; message: string } | null>(null);
-  const currentError = error?.year === year ? error.message : "";
-  const loading = loadedYear !== year && !currentError;
+  const [error, setError] = useState<{
+    year: number | "all";
+    country: string;
+    message: string;
+  } | null>(null);
+
+  const currentError =
+    error?.year === year && error?.country === country
+      ? error.message
+      : "";
+
+  const loading =
+    (!loadedFilters ||
+      loadedFilters.year !== year ||
+      loadedFilters.country !== country) &&
+    !currentError;
 
   useEffect(() => {
     let active = true;
 
-    fetchDashboardData(year)
+    fetchDashboardData(year, country)
       .then((result) => {
         if (active) {
           setData(result);
-          setLoadedYear(year);
+          setLoadedFilters({ year, country });
           setError(null);
         }
       })
@@ -129,18 +145,18 @@ export default function Home() {
         if (active) {
           setError({
             year,
+            country,
             message: err instanceof Error
               ? err.message
               : "Unable to load dashboard data.",
           });
         }
-      })
-      ;
+      });
 
     return () => {
       active = false;
     };
-  }, [year, retryCount]);
+  }, [year, country, retryCount]);
 
   const countries = data
     ? [
@@ -195,18 +211,20 @@ export default function Home() {
 
   if (!data) return null;
 
-  const emissionsComparison = [
-    {
-      year: "2025",
-      emissions:
-        data.summary.Environmental_and_Safety_KPIs["2025"].Total_Emissions_tCO2e,
-    },
-    {
-      year: "2026",
-      emissions:
-        data.summary.Environmental_and_Safety_KPIs["2026"].Total_Emissions_tCO2e,
-    },
-  ].filter((item) => year === "all" || Number(item.year) === year);
+  const emissionsByYear = data.monthlyEmissions.data.reduce<
+    Record<string, number>
+  >((totals, item) => {
+    const key = String(item.Year);
+    totals[key] = (totals[key] ?? 0) + item.Total_Emissions_tCO2e;
+    return totals;
+  }, {});
+
+  const emissionsComparison = [2025, 2026]
+    .filter((itemYear) => year === "all" || itemYear === year)
+    .map((itemYear) => ({
+      year: String(itemYear),
+      emissions: emissionsByYear[String(itemYear)] ?? 0,
+    }));
 
   const monthlyMap = new Map<string, { month: string; "2025"?: number; "2026"?: number }>();
   data.monthlyEmissions.data.forEach((item) => {
@@ -372,7 +390,7 @@ export default function Home() {
                 <h2>Performance at a glance</h2>
                 <p>Key sustainability indicators across the reporting period</p>
               </div>
-              <span className="section-tag">GLOBAL OVERVIEW</span>
+              <span className="section-tag">FILTERED VIEW</span>
             </div>
 
             <div className="metrics-grid">
@@ -634,7 +652,7 @@ export default function Home() {
 
               <Panel
                 title="CAP status"
-                subtitle="Corrective action plan closure position"
+                subtitle="Status and overdue position measured as at 30 November 2026"
               >
                 <div className="chart-area donut-area">
                   <ResponsiveContainer width="100%" height="100%">
@@ -754,7 +772,7 @@ export default function Home() {
             <div className="section-heading">
               <div>
                 <h2>Data quality and validation</h2>
-                <p>Transparency over the supplied assessment data and processing rules</p>
+                <p>Assessment-wide validation; these figures are not affected by dashboard filters</p>
               </div>
               <span className="section-tag">VALIDATION REPORT</span>
             </div>
@@ -845,9 +863,44 @@ export default function Home() {
                 <span className="priority-label medium">PRIORITY 03 · ENVIRONMENT</span>
                 <h3>Continue emissions-intensity improvement</h3>
                 <p>
-                  Emissions intensity changed by {emissionsChange.toFixed(2)}%
-                  {" "}between 2025 and 2026. Investigate site-level differences
-                  and monitor electricity and diesel consumption.
+                  The selected view records emissions intensity of
+                  {" "}{filteredIntensity.toFixed(3)} kgCO₂e per pair produced.
+                  Monitor site-level differences and prioritise electricity
+                  and diesel efficiency improvements.
+                </p>
+              </article>
+              <article className="insight-card">
+                <span className="priority-label medium">PRIORITY 04 · WORKPLACE SAFETY</span>
+                <h3>Strengthen workplace safety performance</h3>
+                <p>
+                  The selected reporting period and country show {number(safetyTotals.lti)}
+                  {" "}lost-time injuries and an LTIFR of {filteredLTIFR.toFixed(3)}.
+                  Investigate recurring incidents, strengthen preventive controls
+                  and improve workplace safety across operational sites.
+                </p>
+              </article>
+
+              <article className="insight-card">
+                <span className="priority-label high">PRIORITY 05 · AUDIT COMPLIANCE</span>
+                <h3>Improve supplier audit coverage</h3>
+                <p>
+                  {data.supplierSummary.audited_suppliers} of {data.supplierSummary.total_suppliers}
+                  {" "}suppliers have been audited, representing
+                  {" "}{data.supplierSummary.coverage_pct.toFixed(2)}% coverage.
+                  Follow up with the {data.supplierSummary.unaudited_suppliers}
+                  {" "}suppliers without completed audits to improve supply-chain visibility.
+                </p>
+              </article>
+
+              <article className="insight-card">
+                <span className="priority-label critical">PRIORITY 06 · COUNTRY PERFORMANCE</span>
+                <h3>Address country-level sustainability gaps</h3>
+                <p>
+                  {country === "All countries" ? "Across all countries" : `In ${country}`},
+                  {" "}the current selection includes {visibleEmissions.length}
+                  {" "}environmental site records and {visibleSafety.length}
+                  {" "}safety site records. Compare site-level results, identify weaker
+                  performance and develop targeted improvement plans.
                 </p>
               </article>
             </div>

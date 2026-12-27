@@ -30,10 +30,24 @@ def load_processed_data(filename: str) -> pd.DataFrame:
 
 
 @router.get("/emissions/monthly")
-def get_monthly_emissions():
+def get_monthly_emissions(
+    country: str | None = Query(default=None, min_length=1),
+):
     df = load_processed_data("site_environmental.parquet")
 
     df["Month"] = pd.to_datetime(df["Month"])
+
+    if country and country.strip().casefold() != "all countries":
+        df = df[
+            df["Country"].astype("string").str.casefold()
+            == country.strip().casefold()
+        ].copy()
+
+    if df.empty:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No emissions data found for {country}.",
+        )
 
     df = df.copy()
     df["Year"] = df["Month"].dt.year

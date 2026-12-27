@@ -32,8 +32,27 @@ export interface DashboardData {
 
 export async function fetchDashboardData(
   year: number | "all" = 2026,
+  country: string = "All countries",
 ): Promise<DashboardData> {
   const monthlySafetyYear = year === "all" ? 2026 : year;
+
+  const filters = new URLSearchParams();
+  filters.set("year", String(year));
+
+  if (country !== "All countries") {
+    filters.set("country", country);
+  }
+
+  const filteredQuery = filters.toString();
+
+  const countryQuery = new URLSearchParams();
+  if (country !== "All countries") {
+    countryQuery.set("country", country);
+  }
+
+  const countryParams = countryQuery.toString();
+  const countrySuffix = countryParams ? `?${countryParams}` : "";
+
   const [
     summary,
     monthlyEmissions,
@@ -49,27 +68,50 @@ export async function fetchDashboardData(
     dataQuality,
   ] = await Promise.all([
     fetchApi<DashboardSummary>("/api/v1/dashboard"),
-    fetchApi<MonthlyEmissionsResponse>("/api/v1/analytics/emissions/monthly"),
+
+    fetchApi<MonthlyEmissionsResponse>(
+      `/api/v1/analytics/emissions/monthly${countrySuffix}`,
+    ),
+
     fetchApi<SiteEmissionsResponse>(
       `/api/v1/analytics/emissions/sites?year=${year}`,
     ),
-    fetchApi<CAPSummary>("/api/v1/analytics/caps/summary"),
-    fetchApi<CAPRootCausesResponse>("/api/v1/analytics/caps/root-causes"),
-    fetchApi<CAPSeverityResponse>("/api/v1/analytics/caps/severity"),
+
+    fetchApi<CAPSummary>(
+      `/api/v1/analytics/caps/summary?${filteredQuery}`,
+    ),
+
+    fetchApi<CAPRootCausesResponse>(
+      `/api/v1/analytics/caps/root-causes?${filteredQuery}`,
+    ),
+
+    fetchApi<CAPSeverityResponse>(
+      `/api/v1/analytics/caps/severity?${filteredQuery}`,
+    ),
+
     fetchApi<MonthlySafetyResponse>(
-      `/api/v1/analytics/safety/monthly?year=${monthlySafetyYear}`,
+      `/api/v1/analytics/safety/monthly?year=${monthlySafetyYear}${countrySuffix ? `&${countryParams}` : ""}`,
     ),
+
     fetchApi<SiteSafetyResponse>(
-      `/api/v1/analytics/safety/sites?year=${year}`,
+      `/api/v1/analytics/safety/sites?${filteredQuery}`,
     ),
-    fetchApi<SupplierSummary>("/api/v1/analytics/suppliers/summary"),
+
+    fetchApi<SupplierSummary>(
+      `/api/v1/analytics/suppliers/summary?${filteredQuery}`,
+    ),
+
     fetchApi<SupplierRiskResponse>(
-      "/api/v1/analytics/suppliers/risk-distribution",
+      `/api/v1/analytics/suppliers/risk-distribution?${filteredQuery}`,
     ),
+
     fetchApi<HighRiskSuppliersResponse>(
-      "/api/v1/analytics/suppliers/high-risk",
+      `/api/v1/analytics/suppliers/high-risk?${filteredQuery}`,
     ),
-    fetchApi<DataQualityResponse>("/api/v1/analytics/data-quality"),
+
+    fetchApi<DataQualityResponse>(
+      "/api/v1/analytics/data-quality",
+    ),
   ]);
 
   return {

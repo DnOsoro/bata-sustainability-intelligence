@@ -3,6 +3,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
 
 from app.config import PROCESSED_DATA_DIR
+from app.pipeline.supplier_kpis import calculate_supplier_kpis
 
 
 router = APIRouter(
@@ -29,77 +30,187 @@ def load_processed_data(filename: str) -> pd.DataFrame:
         )
 
 
-@router.get("/caps/summary")
-def get_cap_summary():
-    df = load_processed_data("caps_clean.parquet")
 
-    status = (
-        df["CAP_Status"]
-        .value_counts()
-        .to_dict()
+def normalize_country_filter(country: str | None) -> str | None:
+    if not country or country.strip().casefold() == "all countries":
+        return None
+    return country.strip()
+
+
+def get_filtered_cap_data(
+    year: str = "all",
+    country: str | None = None,
+) -> pd.DataFrame:
+    caps = load_processed_data("caps_clean.parquet")
+    audits = load_processed_data("audits_clean.parquet")
+    suppliers = load_processed_data("suppliers_clean.parquet")
+
+    audits["Audit_Date"] = pd.to_datetime(
+        audits["Audit_Date"], errors="coerce"
+    )
+    audits["Supplier_ID"] = (
+        audits["Supplier_ID"].astype("string").str.strip().str.upper()
+    )
+    suppliers["Supplier_ID"] = (
+        suppliers["Supplier_ID"].astype("string").str.strip().str.upper()
     )
 
-    return {
-        "total_caps": len(df),
-        "closed_caps": int(status.get("Closed", 0)),
-        "open_caps": int(status.get("Open", 0)),
-        "overdue_open_caps": int(df["Overdue_Status"].sum()),
-        "open_not_overdue_caps": int(
-            ((df["CAP_Status"] == "Open") & (~df["Overdue_Status"])).sum()
-        ),
-        "closed_on_time": int(df["Closed_On_Time"].sum()),
-        "closed_late": int(
-            (
-                (df["CAP_Status"] == "Closed")
-                & (~df["Closed_On_Time"])
-            ).sum()
-        ),
-        "overall_closure_rate_pct": round(
-            status.get("Closed", 0) / len(df) * 100, 2
-        ) if len(df) else 0,
-        "on_time_closure_rate_pct": round(
-            df.loc[df["CAP_Status"] == "Closed", "Closed_On_Time"].mean()
-            * 100,
-            2,
-        ) if status.get("Closed", 0) else 0,
-    }
+    audit_lookup = audits[
+        ["Audit_ID", "Supplier_ID", "Audit_Date"]
+    ].drop_duplicates("Audit_ID")
+
+    supplier_lookup = suppliers[
+        ["Supplier_ID", "Country"]
+    ].drop_duplicates("Supplier_ID")
+
+    df = caps.merge(audit_lookup, on="Audit_ID", how="left")
+    df = df.merge(supplier_lookup, on="Supplier_ID", how="left")
+
+    if year != "all":
+        df = df[df["Audit_Date"].dt.year == int(year)].copy()
+
+    country = normalize_country_filter(country)
+    if country:
+        df = df[
+            df["Country"].astype("string").str.casefold()
+            == country.casefold()
+        ].copy()
+
+    return df
 
 
-@router.get("/caps/root-causes")
-def get_cap_root_causes():
-    df = load_processed_data("caps_clean.parquet")
+def get_filtered_supplier_data(
+    year: str = "all",
+    country: str | None = None,
+) -> tuple[dict, pd.DataFrame]:
+    suppliers = load_processed_data("suppliers_clean.parquet").copy()
+    audits = load_processed_data("audits_clean.parquet").copy()
 
-    result = (
-        df.assign(
-            Root_Cause=df["Root_Cause"].fillna("Not recorded")
+    suppliers["Supplier_ID"] = (
+        suppliers["Supplier_ID"].astype("string").str.strip().str.upper()
+    )
+    audits["Supplier_ID"] = (
+        audits["Supplier_ID"].astype("string").str.strip().str.upper()
+    )
+    audits["Audit_Date"] = pd.to_datetime(
+        audits["Audit_Date"], errors="coerce"
+    )
+    audits["Score"] = pd.to_numeric(audits["Score"], errors="coerce")
+    audits["ZT_Findings"] = pd.to_numeric(
+        audits["ZT_Findings"], errors="coerce"
+    )
+
+    country = normalize_country_filter(country)
+    if country:
+        suppliers = suppliers[
+            suppliers["Country"].astype("string").str.casefold()
+            == country.casefold()
+        ].copy()
+
+    supplier_ids = set(suppliers["Supplier_ID"].dropna())
+    audits = audits[audits["Supplier_ID"].isin(supplier_ids)].copy()
+
+    if year == "all":
+        # Preserve the original assessment-period KPI definitions.
+        result = calculate_supplier_kpis(suppliers, audits)
+        all_suppliers = result["All_Suppliers"].copy()
+        high_risk = result["High_Risk_Suppliers"].copy()
+
+        summary = {
+            "total_suppliers": len(suppliers),
+            "audited_suppliers": result["Supplier_Coverage_Count"],
+            "unaudited_suppliers": (
+                len(suppliers) - result["Supplier_Coverage_Count"]
+            ),
+            "coverage_pct": result["Supplier_Coverage_Pct"],
+            "average_latest_audit_score": result[
+                "Average_Latest_Audit_Score"
+            ],
+            "suppliers_with_latest_zt": result[
+                "Suppliers_With_Latest_ZT"
+            ],
+            "high_risk_suppliers": result["High_Risk_Supplier_Count"],
+            "high_risk_annual_spend_usd": result[
+                "High_Risk_Annual_Spend_USD"
+            ],
+        }
+        return summary, all_suppliers
+
+    # Calendar-year coverage and latest-audit risk for a selected year.
+    year_audits = audits[
+        audits["Audit_Date"].dt.year == int(year)
+    ].copy()
+
+    covered_count = year_audits["Supplier_ID"].nunique()
+
+    latest = (
+        year_audits.sort_values(
+            ["Audit_Date", "Audit_ID"],
+            ascending=[False, True],
+            kind="stable",
         )
-        .groupby("Root_Cause")
-        .size()
-        .reset_index(name="CAP_Count")
-        .sort_values("CAP_Count", ascending=False)
+        .drop_duplicates("Supplier_ID", keep="first")
+        .copy()
     )
 
-    return {
-        "total_caps": len(df),
-        "data": result.to_dict(orient="records"),
-    }
-
-
-@router.get("/caps/severity")
-def get_cap_severity():
-    df = load_processed_data("caps_clean.parquet")
-
-    result = (
-        df.groupby("Severity")
-        .size()
-        .reset_index(name="CAP_Count")
-        .sort_values("CAP_Count", ascending=False)
+    latest["Score_Valid"] = latest["Score"].between(
+        0, 100, inclusive="both"
     )
 
-    return {
-        "total_caps": len(df),
-        "data": result.to_dict(orient="records"),
+    valid_latest = latest[latest["Score_Valid"]]
+
+    high_risk_ids = set(
+        latest.loc[
+            (
+                latest["Score_Valid"]
+                & (latest["Score"] < 60)
+            )
+            | (latest["ZT_Findings"] >= 1),
+            "Supplier_ID",
+        ]
+    )
+
+    latest_zt_ids = set(
+        latest.loc[
+            latest["ZT_Findings"] >= 1, "Supplier_ID"
+        ]
+    )
+
+    all_suppliers = suppliers.copy()
+    all_suppliers["Risk_Status"] = all_suppliers[
+        "Supplier_ID"
+    ].map(
+        lambda supplier_id: (
+            "High Risk"
+            if supplier_id in high_risk_ids
+            else "Not High Risk"
+        )
+    )
+
+    high_risk = all_suppliers[
+        all_suppliers["Risk_Status"] == "High Risk"
+    ]
+
+    total_suppliers = len(suppliers)
+
+    summary = {
+        "total_suppliers": total_suppliers,
+        "audited_suppliers": int(covered_count),
+        "unaudited_suppliers": int(total_suppliers - covered_count),
+        "coverage_pct": round(
+            covered_count / total_suppliers * 100, 2
+        ) if total_suppliers else 0,
+        "average_latest_audit_score": round(
+            float(valid_latest["Score"].mean()), 2
+        ) if not valid_latest.empty else 0,
+        "suppliers_with_latest_zt": len(latest_zt_ids),
+        "high_risk_suppliers": len(high_risk),
+        "high_risk_annual_spend_usd": int(
+            high_risk["Annual_Spend_USD"].sum()
+        ),
     }
+
+    return summary, all_suppliers
 
 
 @router.get("/safety/monthly")
@@ -108,6 +219,7 @@ def get_monthly_safety(
         default="2026",
         pattern="^(2025|2026|all)$",
     ),
+    country: str | None = Query(default=None, min_length=1),
 ):
     df = load_processed_data("site_environmental.parquet")
 
@@ -116,14 +228,21 @@ def get_monthly_safety(
     if year != "all":
         df = df[df["Month"].dt.year == int(year)].copy()
 
+    country = normalize_country_filter(country)
+    if country:
+        df = df[
+            df["Country"].astype("string").str.casefold()
+            == country.casefold()
+        ].copy()
+
     if df.empty:
         raise HTTPException(
             status_code=404,
-            detail=f"No safety data found for {year}.",
+            detail=f"No safety data found for year={year}, country={country}.",
         )
 
-    df["Month_Number"] = pd.to_datetime(df["Month"]).dt.month
-    df["Month_Name"] = pd.to_datetime(df["Month"]).dt.strftime("%b")
+    df["Month_Number"] = df["Month"].dt.month
+    df["Month_Name"] = df["Month"].dt.strftime("%b")
 
     result = (
         df.groupby(
@@ -155,17 +274,25 @@ def get_site_safety(
         default="2026",
         pattern="^(2025|2026|all)$",
     ),
+    country: str | None = Query(default=None, min_length=1),
 ):
     df = load_processed_data("site_environmental.parquet")
     df["Month"] = pd.to_datetime(df["Month"])
 
     if year != "all":
-        df = df[df["Month"].dt.year == int(year)]
+        df = df[df["Month"].dt.year == int(year)].copy()
+
+    country = normalize_country_filter(country)
+    if country:
+        df = df[
+            df["Country"].astype("string").str.casefold()
+            == country.casefold()
+        ].copy()
 
     if df.empty:
         raise HTTPException(
             status_code=404,
-            detail=f"No safety data found for {year}.",
+            detail=f"No safety data found for year={year}, country={country}.",
         )
 
     result = (
@@ -184,59 +311,105 @@ def get_site_safety(
 
     return {
         "year": int(year) if year != "all" else "all",
+        "country": country or "All countries",
         "data": result.round(3).to_dict(orient="records"),
     }
 
 
-# ---------------------------------------------------------
-# SUPPLIER PERFORMANCE AND RISK
-# ---------------------------------------------------------
+@router.get("/caps/summary")
+def get_cap_summary(
+    year: str = Query(default="all", pattern="^(2025|2026|all)$"),
+    country: str | None = Query(default=None, min_length=1),
+):
+    df = get_filtered_cap_data(year, country)
 
-@router.get("/suppliers/summary")
-def get_supplier_summary():
-    suppliers = load_processed_data("suppliers_clean.parquet")
-    audits = load_processed_data("audits_clean.parquet")
-    latest = load_processed_data("latest_supplier_audits.parquet")
-
-    audits["Audit_Date"] = pd.to_datetime(audits["Audit_Date"])
-
-    period_audits = audits[
-        audits["Audit_Date"].between(
-            "2025-12-01", "2026-11-30", inclusive="both"
-        )
-    ]
-
-    covered_count = period_audits["Supplier_ID"].nunique()
-    total_suppliers = len(suppliers)
-
-    valid_latest = latest[latest["Score_Valid"]]
-    high_risk = suppliers[suppliers["Risk_Status"] == "High Risk"]
+    status = df["CAP_Status"].value_counts().to_dict()
+    closed_count = int(status.get("Closed", 0))
+    open_count = int(status.get("Open", 0))
 
     return {
-        "total_suppliers": total_suppliers,
-        "audited_suppliers": int(covered_count),
-        "unaudited_suppliers": int(total_suppliers - covered_count),
-        "coverage_pct": round(
-            covered_count / total_suppliers * 100, 2
-        ) if total_suppliers else 0,
-        "average_latest_audit_score": round(
-            float(valid_latest["Score"].mean()), 2
-        ) if not valid_latest.empty else 0,
-        "suppliers_with_latest_zt": int(
-            latest.loc[
-                latest["ZT_Findings"] >= 1, "Supplier_ID"
-            ].nunique()
+        "total_caps": len(df),
+        "closed_caps": closed_count,
+        "open_caps": open_count,
+        "overdue_open_caps": int(df["Overdue_Status"].sum()),
+        "open_not_overdue_caps": int(
+            ((df["CAP_Status"] == "Open") & (~df["Overdue_Status"])).sum()
         ),
-        "high_risk_suppliers": len(high_risk),
-        "high_risk_annual_spend_usd": int(
-            high_risk["Annual_Spend_USD"].sum()
+        "closed_on_time": int(df["Closed_On_Time"].sum()),
+        "closed_late": int(
+            (
+                (df["CAP_Status"] == "Closed")
+                & (~df["Closed_On_Time"])
+            ).sum()
         ),
+        "overall_closure_rate_pct": round(
+            closed_count / len(df) * 100, 2
+        ) if len(df) else 0,
+        "on_time_closure_rate_pct": round(
+            float(df.loc[
+                df["CAP_Status"] == "Closed", "Closed_On_Time"
+            ].mean()) * 100, 2
+        ) if closed_count else 0,
     }
 
 
+@router.get("/caps/root-causes")
+def get_cap_root_causes(
+    year: str = Query(default="all", pattern="^(2025|2026|all)$"),
+    country: str | None = Query(default=None, min_length=1),
+):
+    df = get_filtered_cap_data(year, country)
+
+    result = (
+        df.assign(Root_Cause=df["Root_Cause"].fillna("Not recorded"))
+        .groupby("Root_Cause")
+        .size()
+        .reset_index(name="CAP_Count")
+        .sort_values("CAP_Count", ascending=False)
+    )
+
+    return {
+        "total_caps": len(df),
+        "data": result.to_dict(orient="records"),
+    }
+
+
+@router.get("/caps/severity")
+def get_cap_severity(
+    year: str = Query(default="all", pattern="^(2025|2026|all)$"),
+    country: str | None = Query(default=None, min_length=1),
+):
+    df = get_filtered_cap_data(year, country)
+
+    result = (
+        df.assign(Severity=df["Severity"].fillna("Not recorded"))
+        .groupby("Severity")
+        .size()
+        .reset_index(name="CAP_Count")
+        .sort_values("CAP_Count", ascending=False)
+    )
+
+    return {
+        "total_caps": len(df),
+        "data": result.to_dict(orient="records"),
+    }
+
+
+@router.get("/suppliers/summary")
+def get_supplier_summary(
+    year: str = Query(default="all", pattern="^(2025|2026|all)$"),
+    country: str | None = Query(default=None, min_length=1),
+):
+    summary, _ = get_filtered_supplier_data(year, country)
+    return summary
+
+
 @router.get("/suppliers/risk-distribution")
-def get_supplier_risk_distribution():
-    suppliers = load_processed_data("suppliers_clean.parquet")
+def get_supplier_risk_distribution(
+    year: str = Query(default="all", pattern="^(2025|2026|all)$"),
+    country: str | None = Query(default=None, min_length=1),
+):
+    _, suppliers = get_filtered_supplier_data(year, country)
 
     result = (
         suppliers.groupby("Risk_Status")
@@ -251,19 +424,26 @@ def get_supplier_risk_distribution():
 
 
 @router.get("/suppliers/high-risk")
-def get_high_risk_suppliers():
-    suppliers = load_processed_data("high_risk_suppliers.parquet")
+def get_high_risk_suppliers(
+    year: str = Query(default="all", pattern="^(2025|2026|all)$"),
+    country: str | None = Query(default=None, min_length=1),
+):
+    _, suppliers = get_filtered_supplier_data(year, country)
 
-    suppliers = suppliers.sort_values(
+    high_risk = suppliers[
+        suppliers["Risk_Status"] == "High Risk"
+    ].copy()
+
+    high_risk = high_risk.sort_values(
         "Annual_Spend_USD", ascending=False
     )
 
     return {
-        "total_suppliers": len(suppliers),
+        "total_suppliers": len(high_risk),
         "total_annual_spend_usd": int(
-            suppliers["Annual_Spend_USD"].sum()
+            high_risk["Annual_Spend_USD"].sum()
         ),
-        "data": suppliers.to_dict(orient="records"),
+        "data": high_risk.to_dict(orient="records"),
     }
 
 
