@@ -233,6 +233,8 @@ type Conversation = {
   messages: Message[];
 };
 
+const CHAT_STORAGE_KEY = "bata-ai-conversations-v1";
+
 export default function AIAssistant() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -256,6 +258,60 @@ export default function AIAssistant() {
     messageId: string;
     message: string;
   } | null>(null);
+
+  const [chatHydrated, setChatHydrated] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(CHAT_STORAGE_KEY);
+
+      if (saved) {
+        const parsed = JSON.parse(saved) as {
+          conversations?: unknown;
+          activeId?: unknown;
+        };
+
+        if (Array.isArray(parsed.conversations)) {
+          const restored = parsed.conversations.filter(
+            (item): item is Conversation =>
+              item !== null &&
+              typeof item === "object" &&
+              typeof item.id === "string" &&
+              typeof item.title === "string" &&
+              Array.isArray(item.messages),
+          );
+
+          setConversations(restored);
+
+          const savedActiveId =
+            typeof parsed.activeId === "string" ? parsed.activeId : null;
+
+          setActiveId(
+            restored.some((conversation) => conversation.id === savedActiveId)
+              ? savedActiveId
+              : null,
+          );
+        }
+      }
+    } catch (error) {
+      console.error("Unable to restore AI conversations:", error);
+    } finally {
+      setChatHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!chatHydrated) return;
+
+    try {
+      window.localStorage.setItem(
+        CHAT_STORAGE_KEY,
+        JSON.stringify({ conversations, activeId }),
+      );
+    } catch (error) {
+      console.error("Unable to save AI conversations:", error);
+    }
+  }, [conversations, activeId, chatHydrated]);
 
   const speechRequestIdRef = useRef(0);
   const speechAbortControllerRef = useRef<AbortController | null>(null);
