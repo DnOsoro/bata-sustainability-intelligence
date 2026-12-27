@@ -43,3 +43,10 @@ Thumbs.db
 
 # Local component backups
 frontend/src/components/*.backup
+
+# Vercel local project metadata
+.vercel/
+
+# Backup snapshots
+*.backup*
+*.before-*

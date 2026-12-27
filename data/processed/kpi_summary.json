@@ -1,0 +1,66 @@
+{
+    "Reporting_Date": "2026-11-30",
+    "Audit_Quality": {
+        "Original_Audit_Rows": 112,
+        "Superseded_Rows_Removed": 8,
+        "After_Deduplication": 104,
+        "Unknown_Supplier_Rows": 4,
+        "Supplier_Valid_Audit_Rows": 100,
+        "Valid_Score_Rows": 98,
+        "Invalid_Score_Rows": 2
+    },
+    "Supplier_KPIs": {
+        "Supplier_Coverage_Count": 38,
+        "Supplier_Coverage_Pct": 79.17,
+        "Average_Latest_Audit_Score": 75.69,
+        "Suppliers_With_Latest_ZT": 6,
+        "High_Risk_Supplier_Count": 9,
+        "High_Risk_Annual_Spend_USD": 19946000
+    },
+    "CAP_KPIs": {
+        "Total_CAPs": 165,
+        "Closed_CAPs": 102,
+        "Open_CAPs": 63,
+        "Overdue_Open_CAPs": 31,
+        "Open_Not_Overdue_CAPs": 32,
+        "Closed_On_Time": 76,
+        "Closed_Late": 26,
+        "On_Time_Closure_Rate_Pct": 74.51
+    },
+    "Environmental_and_Safety_KPIs": {
+        "2025": {
+            "Electricity_MWh": 18775.26,
+            "Diesel_Litres": 479890,
+            "Total_Emissions_kgCO2e": 10354348.0,
+            "Total_Emissions_tCO2e": 10354.35,
+            "Pairs_Produced": 10299151,
+            "Emissions_Intensity_kgCO2e_per_Pair": 1.0053593737969275,
+            "LTI": 20,
+            "Hours_Worked": 5793745,
+            "Near_Misses": 526
+        },
+        "2026": {
+            "Electricity_MWh": 16815.73,
+            "Diesel_Litres": 526531,
+            "Total_Emissions_kgCO2e": 9640056.42,
+            "Total_Emissions_tCO2e": 9640.06,
+            "Pairs_Produced": 9831904,
+            "Emissions_Intensity_kgCO2e_per_Pair": 0.9804872403147957,
+            "LTI": 18,
+            "Hours_Worked": 5741086,
+            "Near_Misses": 528
+        },
+        "Intensity_Change_Pct": -2.47,
+        "LTIFR_2026": 3.135
+    },
+    "Emission_Factors": {
+        "Electricity_kgCO2e_per_kWh": {
+            "Kenya": 0.12,
+            "India": 0.71,
+            "Bangladesh": 0.62,
+            "Vietnam": 0.66
+        },
+        "Diesel_kgCO2e_per_Litre": 2.68,
+        "Note": "Illustrative assessment values, not official reporting factors."
+    }
+}

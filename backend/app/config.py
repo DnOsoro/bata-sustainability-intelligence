@@ -1,10 +1,18 @@
+import os
 from pathlib import Path
 
 # Project directories
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = BACKEND_ROOT.parent
 DATA_DIR = PROJECT_ROOT / "data"
 RAW_DATA_DIR = DATA_DIR / "raw"
-PROCESSED_DATA_DIR = DATA_DIR / "processed"
+
+# Local development uses the repository-level processed data.
+# Vercel uses the processed data packaged inside the backend service.
+if os.getenv("VERCEL"):
+    PROCESSED_DATA_DIR = BACKEND_ROOT / "data" / "processed"
+else:
+    PROCESSED_DATA_DIR = DATA_DIR / "processed"
 
 # Source workbook
 SOURCE_WORKBOOK = RAW_DATA_DIR / "bata_sustainability_training.xlsx"
