@@ -4,6 +4,7 @@ import re
 import pandas as pd
 
 from app.config import PROCESSED_DATA_DIR
+from app.services.chart_renderer import render_chart_base64
 from app.services.ai_assistant import (
     NVIDIA_MODEL,
     get_nvidia_client,
@@ -16,6 +17,10 @@ CHART_TYPES = {
     "line",
     "area",
     "doughnut",
+    "pie",
+    "scatter",
+    "grouped_bar",
+    "stacked_bar",
 }
 
 DATASETS = {
@@ -313,13 +318,21 @@ def _resolve_chart_data(intent: dict) -> dict:
     if not isinstance(title, str) or not title.strip():
         title = f"{metric_label} by {dimension_label}"
 
-    return {
+    spec = {
         "type": chart_type,
         "title": title[:120],
         "x_label": dimension_label,
         "y_label": metric_label,
         "data": data,
     }
+    if chart_type in {"pie", "scatter", "grouped_bar", "stacked_bar"}:
+        try:
+            img_b64 = render_chart_base64(spec)
+            if img_b64:
+                spec["image_base64"] = img_b64
+        except Exception:
+            pass
+    return spec
 
 
 def generate_chart_spec(
@@ -395,7 +408,7 @@ def generate_chart_spec(
             model=NVIDIA_MODEL,
             messages=prompt,
             temperature=0,
-            max_tokens=1000,
+            max_tokens=150,
             extra_body={
                 "chat_template_kwargs": {
                     "enable_thinking": False

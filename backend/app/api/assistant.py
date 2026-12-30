@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -46,16 +47,20 @@ def chat(request: ChatRequest):
             for item in request.history
         ]
 
-        answer = generate_assistant_response(
-            message=request.message,
-            history=history,
-            language=request.language,
-        )
-
-        charts = generate_chart_spec(
-            message=request.message,
-            history=history,
-        )
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            answer_future = executor.submit(
+                generate_assistant_response,
+                message=request.message,
+                history=history,
+                language=request.language,
+            )
+            chart_future = executor.submit(
+                generate_chart_spec,
+                message=request.message,
+                history=history,
+            )
+            answer = answer_future.result()
+            charts = chart_future.result()
 
         return ChatResponse(
             response=answer,

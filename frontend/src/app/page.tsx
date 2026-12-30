@@ -108,6 +108,7 @@ export default function Home() {
   >("dashboard");
   const [year, setYear] = useState<number | "all">(2026);
   const [country, setCountry] = useState("All countries");
+  const [allCountries, setAllCountries] = useState<string[]>(["All countries"]);
   const [loadedFilters, setLoadedFilters] = useState<{
     year: number | "all";
     country: string;
@@ -137,6 +138,20 @@ export default function Home() {
       .then((result) => {
         if (active) {
           setData(result);
+          if (country === "All countries") {
+            const discovered = Array.from(
+              new Set([
+                ...result.siteEmissions.data.map((site) => site.Country),
+                ...result.siteSafety.data.map((site) => site.Country),
+                ...result.highRiskSuppliers.data.map((supplier) => supplier.Country),
+              ]),
+            )
+              .filter(Boolean)
+              .sort();
+            if (discovered.length > 0) {
+              setAllCountries(["All countries", ...discovered]);
+            }
+          }
           setLoadedFilters({ year, country });
           setError(null);
         }
@@ -158,14 +173,7 @@ export default function Home() {
     };
   }, [year, country, retryCount]);
 
-  const countries = data
-    ? [
-        "All countries",
-        ...Array.from(
-          new Set(data.siteEmissions.data.map((site) => site.Country)),
-        ).sort(),
-      ]
-    : ["All countries"];
+  const countries = allCountries;
 
   const visibleEmissions =
     data?.siteEmissions.data.filter(
@@ -271,6 +279,9 @@ export default function Home() {
     safetyTotals.hours > 0
       ? (safetyTotals.lti * 1_000_000) / safetyTotals.hours
       : 0;
+
+  const hasEnvData = visibleEmissions.length > 0;
+  const hasSafetyData = visibleSafety.length > 0;
 
   return (
     <div className="app-shell">
@@ -396,15 +407,15 @@ export default function Home() {
             <div className="metrics-grid">
               <MetricCard
                 label="TOTAL EMISSIONS"
-                value={`${number(environmentalTotals.emissionsTonnes)} t`}
-                detail={`${number(environmentalTotals.electricity)} MWh electricity`}
+                value={hasEnvData ? `${number(environmentalTotals.emissionsTonnes)} t` : "N/A"}
+                detail={hasEnvData ? `${number(environmentalTotals.electricity)} MWh electricity` : `No site records for ${country}`}
                 icon={Leaf}
                 tone="green"
               />
               <MetricCard
                 label="EMISSIONS INTENSITY"
-                value={filteredIntensity.toFixed(3)}
-                detail="kgCO₂e per pair produced"
+                value={hasEnvData ? filteredIntensity.toFixed(3) : "N/A"}
+                detail={hasEnvData ? "kgCO₂e per pair produced" : "No manufacturing site data"}
                 icon={Activity}
                 tone="red"
               />
@@ -438,8 +449,8 @@ export default function Home() {
               />
               <MetricCard
                 label="LOST TIME INJURIES"
-                value={number(safetyTotals.lti)}
-                detail={`LTIFR ${filteredLTIFR.toFixed(3)}`}
+                value={hasSafetyData ? number(safetyTotals.lti) : "N/A"}
+                detail={hasSafetyData ? `LTIFR ${filteredLTIFR.toFixed(3)}` : `No site records for ${country}`}
                 icon={AlertTriangle}
                 tone="amber"
               />
@@ -621,8 +632,8 @@ export default function Home() {
                 </div>
                 <div className="mini-stat-row">
                   <span>Filtered LTIFR</span>
-                  <strong>{filteredLTIFR.toFixed(3)}</strong>
-                  <span>Near misses: {number(safetyTotals.nearMisses)}</span>
+                  <strong>{hasSafetyData ? filteredLTIFR.toFixed(3) : "N/A"}</strong>
+                  <span>{hasSafetyData ? `Near misses: ${number(safetyTotals.nearMisses)}` : "No site records"}</span>
                 </div>
               </Panel>
 
@@ -632,7 +643,7 @@ export default function Home() {
               >
                 <div className="chart-area">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={rootCauseData} layout="vertical">
+                    <BarChart key={`rc-${year}-${country}`} data={rootCauseData} layout="vertical">
                       <CartesianGrid strokeDasharray="3 3" horizontal={false} />
                       <XAxis type="number" tickLine={false} axisLine={false} />
                       <YAxis
@@ -656,7 +667,7 @@ export default function Home() {
               >
                 <div className="chart-area donut-area">
                   <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
+                    <PieChart key={`cap-${year}-${country}`}>
                       <Pie
                         data={[
                           { name: "Closed", value: data.capSummary.closed_caps },
@@ -691,7 +702,7 @@ export default function Home() {
               >
                 <div className="chart-area donut-area">
                   <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
+                    <PieChart key={`risk-${year}-${country}`}>
                       <Pie
                         data={riskData}
                         dataKey="Supplier_Count"

@@ -56,11 +56,12 @@ type ChartPoint = {
 };
 
 type ChartSpec = {
-  type: "bar" | "horizontal_bar" | "line" | "area" | "doughnut";
+  type: "bar" | "horizontal_bar" | "line" | "area" | "doughnut" | "pie" | "scatter" | "grouped_bar" | "stacked_bar";
   title: string;
   x_label: string;
   y_label: string;
   data: ChartPoint[];
+  image_base64?: string;
 };
 
 type Message = {
@@ -81,6 +82,22 @@ const CHART_COLORS = [
 
 function AssistantChart({ chart }: { chart: ChartSpec }) {
   const data = chart.data ?? [];
+
+  if (chart.image_base64) {
+    return (
+      <section className="gpt-chart-card">
+        <h3 className="gpt-chart-title">{chart.title}</h3>
+        <img
+          src={`data:image/png;base64,${chart.image_base64}`}
+          alt={chart.title}
+          style={{ width: "100%", height: "auto", borderRadius: 8 }}
+        />
+        <p className="gpt-chart-axis">
+          {chart.x_label} · {chart.y_label}
+        </p>
+      </section>
+    );
+  }
 
   if (!data.length) {
     return (
@@ -258,6 +275,11 @@ export default function AIAssistant() {
     messageId: string;
     message: string;
   } | null>(null);
+  const [isListening, setIsListening] = useState(false);
+  const [micError, setMicError] = useState("");
+  const recognitionRef = useRef<{
+    stop: () => void;
+  } | null>(null);
 
   const [chatHydrated, setChatHydrated] = useState(false);
 
@@ -281,6 +303,7 @@ export default function AIAssistant() {
               Array.isArray(item.messages),
           );
 
+          // eslint-disable-next-line react-hooks/set-state-in-effect
           setConversations(restored);
 
           const savedActiveId =
@@ -842,12 +865,97 @@ export default function AIAssistant() {
     }
   }
 
+  function handleToggleMic() {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const speechWindow = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        continuous: boolean;
+        interimResults: boolean;
+        onresult: ((event: {
+          results: ArrayLike<ArrayLike<{ transcript: string }>>;
+        }) => void) | null;
+        onerror: ((event: { error: string }) => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        continuous: boolean;
+        interimResults: boolean;
+        onresult: ((event: {
+          results: ArrayLike<ArrayLike<{ transcript: string }>>;
+        }) => void) | null;
+        onerror: ((event: { error: string }) => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+
+    const SpeechRecognitionCtor =
+      speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+
+    if (!SpeechRecognitionCtor) {
+      setMicError(
+        "Voice input is not supported in this browser. Try Chrome or Edge.",
+      );
+      return;
+    }
+
+    setMicError("");
+    const recognition = new SpeechRecognitionCtor();
+    recognition.lang = "en-KE";
+    recognition.continuous = false;
+    recognition.interimResults = true;
+
+    const baseDraft = draft.trim() ? `${draft.trim()} ` : "";
+
+    recognition.onresult = (event) => {
+      let transcript = "";
+      for (let i = 0; i < event.results.length; i += 1) {
+        transcript += event.results[i][0]?.transcript ?? "";
+      }
+      setDraft(`${baseDraft}${transcript}`);
+    };
+
+    recognition.onerror = (event) => {
+      setIsListening(false);
+      if (event.error === "not-allowed") {
+        setMicError(
+          "Microphone permission denied. Allow mic access in your browser.",
+        );
+      } else if (event.error === "no-speech") {
+        setMicError("No speech detected. Please try again.");
+      } else {
+        setMicError(`Voice input error: ${event.error}`);
+      }
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+      recognitionRef.current = null;
+    };
+
+    recognitionRef.current = recognition;
+    setIsListening(true);
+    recognition.start();
+  }
+
   useEffect(() => {
     return () => {
       cancelSpeechPlayback();
+      recognitionRef.current?.stop();
     };
   }, []);
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   function selectPrompt(prompt: string) {
     setDraft(prompt);
   }
@@ -1172,11 +1280,13 @@ export default function AIAssistant() {
                 <button
                   type="button"
                   className="gpt-mic-button"
-                  disabled
-                  title="Voice input"
-                  aria-label="Voice input"
+                  onClick={handleToggleMic}
+                  disabled={isSending || isUploading}
+                  title={micError || (isListening ? "Stop recording" : "Voice input")}
+                  aria-label={isListening ? "Stop voice input" : "Start voice input"}
+                  aria-pressed={isListening}
                 >
-                  <Mic size={18} />
+                  {isListening ? <Square size={15} /> : <Mic size={18} />}
                 </button>
                 <button
                   type="submit"

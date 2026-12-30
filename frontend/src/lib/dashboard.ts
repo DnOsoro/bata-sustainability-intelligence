@@ -30,6 +30,19 @@ export interface DashboardData {
   dataQuality: DataQualityResponse;
 }
 
+async function fetchOptionalApi<T extends { data: unknown[] }>(
+  endpoint: string,
+): Promise<T> {
+  try {
+    return await fetchApi<T>(endpoint);
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("404")) {
+      return { data: [] } as unknown as T;
+    }
+    throw err;
+  }
+}
+
 export async function fetchDashboardData(
   year: number | "all" = 2026,
   country: string = "All countries",
@@ -69,12 +82,12 @@ export async function fetchDashboardData(
   ] = await Promise.all([
     fetchApi<DashboardSummary>("/api/v1/dashboard"),
 
-    fetchApi<MonthlyEmissionsResponse>(
+    fetchOptionalApi<MonthlyEmissionsResponse>(
       `/api/v1/analytics/emissions/monthly${countrySuffix}`,
     ),
 
-    fetchApi<SiteEmissionsResponse>(
-      `/api/v1/analytics/emissions/sites?year=${year}`,
+    fetchOptionalApi<SiteEmissionsResponse>(
+      `/api/v1/analytics/emissions/sites?${filteredQuery}`,
     ),
 
     fetchApi<CAPSummary>(
@@ -89,11 +102,11 @@ export async function fetchDashboardData(
       `/api/v1/analytics/caps/severity?${filteredQuery}`,
     ),
 
-    fetchApi<MonthlySafetyResponse>(
+    fetchOptionalApi<MonthlySafetyResponse>(
       `/api/v1/analytics/safety/monthly?year=${monthlySafetyYear}${countrySuffix ? `&${countryParams}` : ""}`,
     ),
 
-    fetchApi<SiteSafetyResponse>(
+    fetchOptionalApi<SiteSafetyResponse>(
       `/api/v1/analytics/safety/sites?${filteredQuery}`,
     ),
 

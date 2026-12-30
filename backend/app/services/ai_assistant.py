@@ -1,3 +1,4 @@
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,7 @@ class AssistantProviderError(Exception):
     """Raised when the AI provider cannot complete a request."""
 
 
+@lru_cache(maxsize=1)
 def get_nvidia_client() -> OpenAI:
     api_key = os.getenv("NVIDIA_API_KEY")
 
@@ -35,7 +37,7 @@ def get_nvidia_client() -> OpenAI:
     return OpenAI(
         api_key=api_key,
         base_url=NVIDIA_BASE_URL,
-        timeout=180.0,
+        timeout=60.0,
         max_retries=0,
     )
 
@@ -52,6 +54,7 @@ def _load_parquet(filename: str) -> pd.DataFrame:
         return pd.DataFrame()
 
 
+@lru_cache(maxsize=1)
 def load_assessment_context() -> dict:
     """
     Load verified assessment results for the AI assistant.
@@ -210,7 +213,7 @@ def load_assessment_context() -> dict:
             "assessment workbook and its processed datasets."
         ),
         "reporting_date": summary.get("Reporting_Date"),
-        "reporting_period": "January-November",
+        "reporting_period": "January-November 2025 and January-November 2026 (December excluded for both years)",
         "kpis": summary,
         "high_risk_suppliers": (
             high_risk.to_dict(orient="records")
@@ -223,8 +226,7 @@ def load_assessment_context() -> dict:
             "Emission factors are illustrative assessment values, not official reporting factors.",
             "Invalid audit scores are excluded from score averages.",
             "Unknown supplier audit records are excluded from supplier risk calculations.",
-            "The reporting period ends on 30 November 2026.",
-            "No December 2026 results are included.",
+            "Coverage spans January-November 2025 and January-November 2026; December is excluded for both years.",
         ],
     }
 
@@ -243,10 +245,10 @@ GROUNDING RULES:
 4. Do not describe the assessment data as official company-reported data.
 5. The supplied emission factors are illustrative assessment values,
    not official reporting factors.
-6. The reporting date is 30 November 2026. The reporting period is
-   January to November 2026, with 2025 available for comparison.
-7. Do not include December 2026 results or imply that the full year
-   is covered.
+6. The reporting date is 30 November 2026. Coverage spans January-November 2025 and January-November 2026
+   (excluding December for both years).
+7. Do not include or imply December results for 2025 or 2026, and do not
+   imply full 12-month calendar years are covered.
 8. Invalid audit scores are excluded from score averages.
 9. Unknown supplier audit records are excluded from supplier risk
    calculations.
@@ -323,7 +325,12 @@ def generate_assistant_response(
             model=NVIDIA_MODEL,
             messages=messages,
             temperature=0.2,
-            max_tokens=8192,
+            max_tokens=1500,
+            extra_body={
+                "chat_template_kwargs": {
+                    "enable_thinking": False
+                }
+            },
         )
 
         answer = response.choices[0].message.content
